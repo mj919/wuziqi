@@ -2,258 +2,443 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>水豚五子棋对战</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>五子棋 · 玩家对战 AI</title>
 <style>
-*{
-  margin:0;
-  padding:0;
-  box-sizing:border-box;
-  font-family:system-ui,sans-serif;
-}
-body{
-  background:#f7f3e9;
-  display:flex;
-  flex-direction:column;
-  align-items:center;
-  padding:16px;
-}
-.wrap{
-  display:flex;
-  gap:24px;
-  align-items:center;
-  flex-wrap:wrap;
-  justify-content:center;
-}
-.player{
-  display:flex;
-  flex-direction:column;
-  align-items:center;
-  position:relative;
-}
-.avatar{
-  width:160px;
-  height:160px;
-  object-fit:contain;
-  transition:transform 0.3s ease;
-}
-.avatar.thinking{
-  animation: float 0.6s ease-in-out infinite alternate;
-}
-@keyframes float{
-  from{transform:translateY(0)}
-  to{transform:translateY(-8px)}
-}
-.bubble{
-  background:#fff;
-  border:2px solid #ddd;
-  border-radius:16px;
-  padding:8px 12px;
-  margin-bottom:8px;
-  min-width:120px;
-  text-align:center;
-  position:relative;
-}
-.bubble::after{
-  content:"";
-  position:absolute;
-  bottom:-10px;
-  left:50%;
-  transform:translateX(-50%);
-  border-width:10px 8px 0;
-  border-style:solid;
-  border-color:#fff transparent transparent;
-}
-.board{
-  background:#deb887;
-  border:4px solid #8b5a2b;
-  position:relative;
-}
-.cell{
-  position:absolute;
-  width:32px;
-  height:32px;
-}
-.piece{
-  width:28px;
-  height:28px;
-  border-radius:50%;
-  position:absolute;
-  transform:translate(-50%,-50%) scale(0);
-  transition:transform 0.2s ease;
-  box-shadow:0 3px 6px #0003;
-}
-.piece.black{background:#222;}
-.piece.white{background:#fff;border:1px solid #ccc;}
-.piece.show{transform:translate(-50%,-50%) scale(1);}
-.btn{
-  margin-top:16px;
-  padding:8px 16px;
-  border:none;
-  border-radius:8px;
-  background:#5588dd;
-  color:white;
-  font-size:16px;
-  cursor:pointer;
-}
+  :root{
+    --bg:#1f2430;
+    --panel:#2b3140;
+    --board:#e8c98a;
+    --text:#f2f4f8;
+    --sub:#aab2c2;
+    --accent:#ffb454;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{
+    min-height:100vh;
+    background:radial-gradient(circle at 30% 20%, #333b4d, var(--bg) 70%);
+    color:var(--text);
+    font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    display:flex;flex-direction:column;align-items:center;
+    padding:24px 16px;
+  }
+  h1{font-size:26px;letter-spacing:2px;margin-bottom:6px;}
+  .subtitle{color:var(--sub);font-size:14px;margin-bottom:18px;}
+
+  .stage{
+    background:var(--panel);
+    border-radius:18px;
+    padding:18px;
+    box-shadow:0 12px 40px rgba(0,0,0,.35);
+    width:100%;max-width:720px;
+  }
+
+  /* 对战布局：玩家 | 棋盘 | AI */
+  .arena{
+    display:grid;
+    grid-template-columns:130px 1fr 130px;
+    align-items:center;
+    gap:10px;
+  }
+  .side{display:flex;flex-direction:column;align-items:center;gap:8px;}
+  .avatar{
+    width:110px;height:130px;border-radius:16px;
+    background:#222734;display:flex;align-items:center;justify-content:center;
+    overflow:hidden;
+  }
+  .avatar img{width:100%;height:100%;object-fit:contain;}
+  .avatar.player-avatar{
+    background:#f6efe2;
+  }
+  .name{font-size:14px;font-weight:600;}
+  .bubble{
+    font-size:12px;color:var(--sub);background:#222734;
+    padding:6px 10px;border-radius:12px;text-align:center;line-height:1.5;
+    min-height:32px;display:flex;align-items:center;
+  }
+
+  /* AI 思考时立绘轻微浮动 */
+  .avatar.thinking img{animation:bob .7s ease-in-out infinite;}
+  @keyframes bob{
+    0%,100%{transform:translateY(0);}
+    50%{transform:translateY(-6px);}
+  }
+
+  .board-wrap{position:relative;width:100%;}
+  canvas{display:block;width:100%;height:auto;border-radius:10px;background:var(--board);}
+
+  .controls{display:flex;gap:12px;margin-top:16px;justify-content:center;}
+  button{
+    border:none;cursor:pointer;font-size:15px;padding:10px 20px;border-radius:10px;
+    background:var(--accent);color:#2b2006;font-weight:600;transition:transform .12s,opacity .12s;
+  }
+  button.secondary{background:#3a4254;color:var(--text);}
+  button:hover{transform:translateY(-2px);opacity:.92;}
+  button:active{transform:translateY(0);}
+  .tip{margin-top:14px;color:var(--sub);font-size:13px;text-align:center;line-height:1.7;}
+
+  /* 窄屏：上下排布，立绘缩小 */
+  @media (max-width:600px){
+    .arena{grid-template-columns:1fr;}
+    .side{flex-direction:row;justify-content:space-around;}
+    .avatar{width:84px;height:96px;}
+    .side.ai{order:-1;}
+  }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <!-- 玩家 黑棋 -->
-  <div class="player">
-    <div class="bubble" id="bubbleP">轮到你落子</div>
-    <img class="avatar" id="avatarP" src="https://p3-flow-image-sign.byteimg.com/tos-cn-i-a9rns2rl98/00311000428b40389002040080084001~tplv-a9rns2rl98-image.image" alt="粉衣水豚">
-    <div style="margin-top:6px;font-weight:bold">黑棋 · 粉衣水豚</div>
-  </div>
+  <h1>五子棋</h1>
+  <div class="subtitle">你执黑先行，对战水豚噜噜</div>
 
-  <div class="board" id="board"></div>
+  <div class="stage">
+    <div class="arena">
+      <!-- 玩家侧 -->
+      <div class="side">
+        <div class="avatar player-avatar">
+          <img src="assets/player.jpg" alt="黑棋选手">
+        </div>
+        <div class="name">你 · 黑</div>
+        <div class="bubble" id="bubblePlayer">轮到你落子</div>
+      </div>
 
-  <!-- AI 白棋 -->
-  <div class="player">
-    <div class="bubble" id="bubbleA">等待对手</div>
-    <img class="avatar" id="avatarA" src="https://p3-flow-image-sign.byteimg.com/tos-cn-i-a9rns2rl98/90011000428b40389002040080084001~tplv-a9rns2rl98-image.image" alt="噜噜">
-    <div style="margin-top:6px;font-weight:bold">白棋 · 噜噜</div>
+      <!-- 棋盘 -->
+      <div class="board-wrap">
+        <canvas id="board" width="520" height="520"></canvas>
+      </div>
+
+      <!-- AI 侧 -->
+      <div class="side">
+        <div class="avatar" id="aiAvatar">
+          <img src="assets/capybara.png" alt="水豚噜噜">
+        </div>
+        <div class="name">噜噜 · 白</div>
+        <div class="bubble" id="bubbleAi">准备好啦</div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button id="restart">重新开始</button>
+      <button id="undo" class="secondary">悔棋</button>
+    </div>
+    <div class="tip">点击棋盘交叉点落子；率先在横、竖或斜方向连成五子者获胜。</div>
   </div>
-</div>
-<button class="btn" id="restart">重新开局</button>
 
 <script>
-const size = 15;
-const cellSize = 32;
-const boardEl = document.getElementById("board");
-boardEl.style.width = `${size*cellSize}px`;
-boardEl.style.height = `${size*cellSize}px`;
+(function(){
+  const SIZE = 15;
+  const EMPTY = 0, PLAYER = 1, AI = 2;
+  const canvas = document.getElementById('board');
+  const ctx = canvas.getContext('2d');
+  const bubblePlayer = document.getElementById('bubblePlayer');
+  const bubbleAi = document.getElementById('bubbleAi');
+  const aiAvatar = document.getElementById('aiAvatar');
 
-// 画棋盘线
-for(let i=0;i<size;i++){
-  const h = document.createElement("div");
-  h.style.position = "absolute";
-  h.style.left = "0";
-  h.style.top = `${i*cellSize}px`;
-  h.style.width = "100%";
-  h.style.height = "1px";
-  h.style.background = "#664422";
-  boardEl.appendChild(h);
-  const v = document.createElement("div");
-  v.style.position = "absolute";
-  v.style.left = `${i*cellSize}px`;
-  v.style.top = "0";
-  v.style.width = "1px";
-  v.style.height = "100%";
-  v.style.background = "#664422";
-  boardEl.appendChild(v);
-}
+  let board, gameOver, lastMove, aiThinking, history = [];
+  let animStart = 0;          // 最后落子动画起始时间
+  const ANIM_MS = 260;        // 落子动画时长
 
-let grid = Array(size).fill().map(()=>Array(size).fill(0));
-let turn = 1; // 1黑玩家，2白AI
-let gameOver = false;
-const bubbleP = document.getElementById("bubbleP");
-const bubbleA = document.getElementById("bubbleA");
-const avatarP = document.getElementById("avatarP");
-const avatarA = document.getElementById("avatarA");
-
-function setBubble(pText,aText){
-  bubbleP.textContent = pText;
-  bubbleA.textContent = aText;
-}
-
-function isWin(r,c,player){
-  const dirs = [[1,0],[0,1],[1,1],[1,-1]];
-  for(let [dr,dc] of dirs){
-    let cnt = 1;
-    for(let k=1;k<5;k++){
-      const nr = r + dr*k, nc = c + dc*k;
-      if(nr>=0&&nr<size&&nc>=0&&nc<size&&grid[nr][nc]===player) cnt++;
-      else break;
-    }
-    for(let k=1;k<5;k++){
-      const nr = r - dr*k, nc = c - dc*k;
-      if(nr>=0&&nr<size&&nc>=0&&nc<size&&grid[nr][nc]===player) cnt++;
-      else break;
-    }
-    if(cnt >=5) return true;
+  function metrics(){
+    const pad = 24;
+    const cell = (canvas.width - pad * 2) / (SIZE - 1);
+    return { pad, cell };
   }
-  return false;
-}
 
-function addPiece(r,c,player){
-  grid[r][c] = player;
-  const el = document.createElement("div");
-  el.className = `piece ${player===1?"black":"white"}`;
-  el.style.left = `${c*cellSize + cellSize/2}px`;
-  el.style.top = `${r*cellSize + cellSize/2}px`;
-  boardEl.appendChild(el);
-  setTimeout(()=>el.classList.add("show"),10);
-}
+  function init(){
+    board = Array.from({length:SIZE},()=>Array(SIZE).fill(EMPTY));
+    gameOver = false;
+    lastMove = null;
+    aiThinking = false;
+    history = [];
+    animStart = 0;
+    setSideState('player');
+    draw();
+  }
 
-function aiMove(){
-  avatarA.classList.add("thinking");
-  setBubble("等待对手","思考中…");
-  setTimeout(()=>{
-    avatarA.classList.remove("thinking");
-    // 简易AI：优先找能连子、能堵的位置
-    let best = null;
-    let bestScore = -9999;
-    for(let r=0;r<size;r++){
-      for(let c=0;c<size;c++){
-        if(grid[r][c]!==0) continue;
-        let s = 0;
-        // 自己成子优先
-        grid[r][c]=2;
-        if(isWin(r,c,2)) s += 10000;
-        grid[r][c]=1;
-        if(isWin(r,c,1)) s += 5000;
-        grid[r][c]=0;
-        // 靠近已有棋子加分
-        for(let dr=-2;dr<=2;dr++){
-          for(let dc=-2;dc<=2;dc++){
-            const nr=r+dr, nc=c+dc;
-            if(nr>=0&&nr<size&&nc>=0&&nc<size&&grid[nr][nc]!==0) s += 10;
-          }
-        }
-        if(s>bestScore){ bestScore = s; best = [r,c]; }
+  // 更新两侧角色气泡与 AI 动画状态
+  function setSideState(state){
+    aiAvatar.classList.remove('thinking');
+    if(state==='player'){
+      bubblePlayer.textContent = '轮到你落子';
+      bubbleAi.textContent = '哼，加油哦';
+    }else if(state==='thinking'){
+      bubblePlayer.textContent = '等待噜噜…';
+      bubbleAi.textContent = '思考中…';
+      aiAvatar.classList.add('thinking');
+    }else if(state==='player-win'){
+      bubblePlayer.textContent = '太棒了，你赢了！';
+      bubbleAi.textContent = '呜，下次再战';
+    }else if(state==='ai-win'){
+      bubblePlayer.textContent = '惜败，再来一局';
+      bubbleAi.textContent = '嘿嘿，我赢啦';
+    }else if(state==='draw'){
+      bubblePlayer.textContent = '平局！';
+      bubbleAi.textContent = '平局！';
+    }
+  }
+
+  // ---------- 绘制 ----------
+  function draw(){
+    const {pad, cell} = metrics();
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    ctx.strokeStyle = '#8a6a3a';
+    ctx.lineWidth = 1;
+    for(let i=0;i<SIZE;i++){
+      const p = pad + i*cell;
+      ctx.beginPath();ctx.moveTo(pad,p);ctx.lineTo(canvas.width-pad,p);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(p,pad);ctx.lineTo(p,canvas.height-pad);ctx.stroke();
+    }
+    const stars = [3,7,11];
+    ctx.fillStyle = '#6b4f24';
+    stars.forEach(r=>stars.forEach(c=>{
+      ctx.beginPath();
+      ctx.arc(pad+c*cell, pad+r*cell, 4, 0, Math.PI*2);
+      ctx.fill();
+    }));
+
+    const now = performance.now();
+    const t = Math.min(1, Math.max(0, (now - animStart) / ANIM_MS));
+
+    for(let r=0;r<SIZE;r++){
+      for(let c=0;c<SIZE;c++){
+        if(board[r][c]===EMPTY) continue;
+        const isLast = lastMove && lastMove.r===r && lastMove.c===c;
+        drawStone(r,c,board[r][c], isLast ? t : 1);
       }
     }
-    if(!best) return;
-    const [r,c] = best;
-    addPiece(r,c,2);
-    if(isWin(r,c,2)){
-      gameOver = true;
-      setBubble("你输啦","嘿嘿我赢咯");
-      return;
+
+    if(lastMove){
+      const {pad,cell} = metrics();
+      const {r,c} = lastMove;
+      ctx.strokeStyle = '#ff5a5a';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(pad+c*cell, pad+r*cell, cell*0.28, 0, Math.PI*2);
+      ctx.stroke();
     }
-    turn = 1;
-    setBubble("轮到你落子","等待对手");
-  }, 700);
-}
-
-boardEl.onclick = e => {
-  if(gameOver || turn !== 1) return;
-  const rect = boardEl.getBoundingClientRect();
-  const x = e.clientX - rect.left;
-  const y = e.clientY - rect.top;
-  const c = Math.round(x / cellSize);
-  const r = Math.round(y / cellSize);
-  if(r<0||r>=size||c<0||c>=size||grid[r][c]!==0) return;
-  addPiece(r,c,1);
-  if(isWin(r,c,1)){
-    gameOver = true;
-    setBubble("恭喜你赢了","呜呜我输了");
-    return;
   }
-  turn = 2;
-  aiMove();
-};
 
-function restart(){
-  grid = Array(size).fill().map(()=>Array(size).fill(0));
-  boardEl.querySelectorAll(".piece").forEach(p=>p.remove());
-  gameOver = false;
-  turn = 1;
-  setBubble("轮到你落子","等待对手");
-}
-document.getElementById("restart").onclick = restart;
-restart();
+  function drawStone(r,c,color,t){
+    const {pad,cell} = metrics();
+    const x = pad + c*cell;
+    const y = pad + r*cell - cell*0.25*(1-t);  // 轻微下坠
+    const rad = cell*0.42*(0.35 + 0.65*t);     // 缩放出现
+    const g = ctx.createRadialGradient(x-rad/3,y-rad/3,rad/6,x,y,rad);
+    if(color===PLAYER){
+      g.addColorStop(0,'#4a4a4a');g.addColorStop(1,'#0a0a0a');
+    }else{
+      g.addColorStop(0,'#ffffff');g.addColorStop(1,'#cfcfcf');
+    }
+    ctx.save();
+    ctx.globalAlpha = t;
+    ctx.beginPath();ctx.arc(x,y,rad,0,Math.PI*2);
+    ctx.fillStyle=g;ctx.fill();
+    ctx.strokeStyle='rgba(0,0,0,.25)';ctx.stroke();
+    ctx.restore();
+  }
+
+  // 落子后驱动动画帧
+  function animate(){
+    draw();
+    if(performance.now() - animStart < ANIM_MS) requestAnimationFrame(animate);
+  }
+
+  // ---------- 坐标换算 ----------
+  function eventToPos(e){
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const x = (e.clientX - rect.left) * scaleX;
+    const y = (e.clientY - rect.top) * scaleY;
+    const {pad,cell} = metrics();
+    const c = Math.round((x-pad)/cell);
+    const r = Math.round((y-pad)/cell);
+    if(r<0||r>=SIZE||c<0||c>=SIZE) return null;
+    const px = pad+c*cell, py = pad+r*cell;
+    if(Math.abs(x-px) > cell/2 || Math.abs(y-py) > cell/2) return null;
+    return {r,c};
+  }
+
+  // ---------- 胜负判定 ----------
+  const DIRS = [[0,1],[1,0],[1,1],[1,-1]];
+  function checkWin(r,c,color){
+    for(const [dr,dc] of DIRS){
+      let count = 1;
+      for(let i=1;i<5;i++){
+        const nr=r+dr*i, nc=c+dc*i;
+        if(nr<0||nr>=SIZE||nc<0||nc>=SIZE||board[nr][nc]!==color) break;
+        count++;
+      }
+      for(let i=1;i<5;i++){
+        const nr=r-dr*i, nc=c-dc*i;
+        if(nr<0||nr>=SIZE||nc<0||nc>=SIZE||board[nr][nc]!==color) break;
+        count++;
+      }
+      if(count>=5) return true;
+    }
+    return false;
+  }
+
+  function boardFull(){
+    for(let r=0;r<SIZE;r++)for(let c=0;c<SIZE;c++)if(board[r][c]===EMPTY)return false;
+    return true;
+  }
+
+  // ---------- AI 棋型评分 ----------
+  function lineInfo(r,c,dr,dc,color){
+    let count = 1, open = 0;
+    let i=1;
+    while(true){
+      const nr=r+dr*i, nc=c+dc*i;
+      if(nr<0||nr>=SIZE||nc<0||nc>=SIZE) break;
+      if(board[nr][nc]===color){count++;i++;}
+      else{ if(board[nr][nc]===EMPTY) open++; break; }
+    }
+    i=1;
+    while(true){
+      const nr=r-dr*i, nc=c-dc*i;
+      if(nr<0||nr>=SIZE||nc<0||nc>=SIZE) break;
+      if(board[nr][nc]===color){count++;i++;}
+      else{ if(board[nr][nc]===EMPTY) open++; break; }
+    }
+    return {count, open};
+  }
+
+  function shapeScore(count, open){
+    if(count>=5) return 1000000;
+    if(count===4){
+      if(open===2) return 100000;
+      if(open===1) return 12000;
+      return 0;
+    }
+    if(count===3){
+      if(open===2) return 8000;
+      if(open===1) return 1000;
+      return 0;
+    }
+    if(count===2){
+      if(open===2) return 500;
+      if(open===1) return 100;
+      return 0;
+    }
+    if(count===1){
+      if(open===2) return 50;
+      if(open===1) return 10;
+      return 0;
+    }
+    return 0;
+  }
+
+  function pointScore(r,c,color){
+    let total = 0;
+    for(const [dr,dc] of DIRS){
+      const {count, open} = lineInfo(r,c,dr,dc,color);
+      total += shapeScore(count, open);
+    }
+    return total;
+  }
+
+  function hasNeighbor(r,c,dist=2){
+    for(let dr=-dist;dr<=dist;dr++){
+      for(let dc=-dist;dc<=dist;dc++){
+        const nr=r+dr, nc=c+dc;
+        if(nr<0||nr>=SIZE||nc<0||nc>=SIZE) continue;
+        if(board[nr][nc]!==EMPTY) return true;
+      }
+    }
+    return false;
+  }
+
+  function candidateMoves(){
+    const moves = [];
+    let any = false;
+    for(let r=0;r<SIZE;r++)for(let c=0;c<SIZE;c++){
+      if(board[r][c]!==EMPTY){any=true;continue;}
+      if(!any || hasNeighbor(r,c)) moves.push({r,c});
+    }
+    return moves;
+  }
+
+  function aiMove(){
+    const moves = candidateMoves();
+    if(moves.length===0) return;
+    for(const m of moves){
+      if(pointScore(m.r,m.c,AI) >= 1000000) return m;
+    }
+    for(const m of moves){
+      if(pointScore(m.r,m.c,PLAYER) >= 1000000) return m;
+    }
+    let best = null, bestVal = -Infinity;
+    for(const m of moves){
+      const attack = pointScore(m.r,m.c,AI);
+      const defend = pointScore(m.r,m.c,PLAYER);
+      const val = attack + defend * 0.9;
+      const noise = Math.random()*20;
+      if(val + noise > bestVal){
+        bestVal = val + noise;
+        best = m;
+      }
+    }
+    return best;
+  }
+
+  // ---------- 落子流程 ----------
+  function placeStone(r,c,color){
+    board[r][c] = color;
+    lastMove = {r,c};
+    history.push({r,c});
+    animStart = performance.now();
+    animate();
+
+    if(checkWin(r,c,color)){
+      gameOver = true;
+      setSideState(color===PLAYER ? 'player-win' : 'ai-win');
+      return true;
+    }
+    if(boardFull()){
+      gameOver = true;
+      setSideState('draw');
+      return true;
+    }
+    return false;
+  }
+
+  canvas.addEventListener('click',(e)=>{
+    if(gameOver || aiThinking) return;
+    const pos = eventToPos(e);
+    if(!pos || board[pos.r][pos.c]!==EMPTY) return;
+
+    if(placeStone(pos.r,pos.c,PLAYER)) return;
+
+    aiThinking = true;
+    setSideState('thinking');
+    setTimeout(()=>{
+      const m = aiMove();
+      if(m){ placeStone(m.r,m.c,AI); }
+      aiThinking = false;
+      if(!gameOver) setSideState('player');
+    }, 450);
+  });
+
+  document.getElementById('restart').addEventListener('click',init);
+
+  document.getElementById('undo').addEventListener('click',()=>{
+    if(gameOver || aiThinking) return;
+    const steps = history.length;
+    if(steps===0) return;
+    const back = steps>=2 ? 2 : 1;
+    for(let i=0;i<back;i++){
+      const s = history.pop();
+      board[s.r][s.c] = EMPTY;
+    }
+    lastMove = history.length ? history[history.length-1] : null;
+    animStart = 0;
+    draw();
+    setSideState('player');
+  });
+
+  init();
+})();
 </script>
 </body>
 </html>
