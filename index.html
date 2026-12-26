@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>五子棋 · 玩家对战 AI</title>
+<style>
+  :root{
+    --bg:#1f2430;
+    --panel:#2b3140;
+    --board:#e8c98a;
+    --line:#8a6a3a;
+    --text:#f2f4f8;
+    --sub:#aab2c2;
+    --accent:#ffb454;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{
+    min-height:100vh;
+    background:radial-gradient(circle at 30% 20%, #333b4d, var(--bg) 70%);
+    color:var(--text);
+    font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    display:flex;flex-direction:column;align-items:center;
+    padding:24px 16px;
+  }
+  h1{font-size:26px;letter-spacing:2px;margin-bottom:6px;}
+  .subtitle{color:var(--sub);font-size:14px;margin-bottom:18px;}
+
+  .stage{
+    background:var(--panel);
+    border-radius:18px;
+    padding:18px;
+    box-shadow:0 12px 40px rgba(0,0,0,.35);
+    width:100%;max-width:560px;
+  }
+  .status{
+    display:flex;justify-content:space-between;align-items:center;
+    margin-bottom:14px;font-size:15px;
+  }
+  .badge{
+    display:inline-flex;align-items:center;gap:8px;
+    padding:6px 12px;border-radius:999px;background:#222734;
+  }
+  .dot{width:14px;height:14px;border-radius:50%;display:inline-block;}
+  .dot.black{background:#111;border:1px solid #444;}
+  .dot.white{background:#f5f5f5;border:1px solid #999;}
+  .msg{color:var(--accent);font-weight:600;}
+
+  .board-wrap{position:relative;width:100%;}
+  canvas{display:block;width:100%;height:auto;border-radius:10px;background:var(--board);}
+
+  .controls{display:flex;gap:12px;margin-top:16px;justify-content:center;}
+  button{
+    border:none;cursor:pointer;font-size:15px;padding:10px 20px;border-radius:10px;
+    background:var(--accent);color:#2b2006;font-weight:600;transition:transform .12s,opacity .12s;
+  }
+  button.secondary{background:#3a4254;color:var(--text);}
+  button:hover{transform:translateY(-2px);opacity:.92;}
+  button:active{transform:translateY(0);}
+  .tip{margin-top:14px;color:var(--sub);font-size:13px;text-align:center;line-height:1.7;}
+</style>
+</head>
+<body>
+  <h1>五子棋</h1>
+  <div class="subtitle">你执黑先行，对战本地 AI</div>
+
+  <div class="stage">
+    <div class="status">
+      <span class="badge"><span class="dot black"></span>你（黑）</span>
+      <span class="msg" id="msg">轮到你落子</span>
+      <span class="badge"><span class="dot white"></span>AI（白）</span>
+    </div>
+
+    <div class="board-wrap">
+      <canvas id="board" width="520" height="520"></canvas>
+    </div>
+
+    <div class="controls">
+      <button id="restart">重新开始</button>
+      <button id="undo" class="secondary">悔棋</button>
+    </div>
+    <div class="tip">点击棋盘交叉点落子；率先在横、竖或斜方向连成五子者获胜。</div>
+  </div>
+
+<script>
+(function(){
+  const SIZE = 15;            // 15 路棋盘
+  const EMPTY = 0, PLAYER = 1, AI = 2;
+  const canvas = document.getElementById('board');
+  const ctx = canvas.getContext('2d');
+  const msgEl = document.getElementById('msg');
+
+  let board, gameOver, lastMove, aiThinking, history = [];
+
+  // 计算画布内边距与格子像素
+  function metrics(){
+    const pad = 24;
+    const cell = (canvas.width - pad * 2) / (SIZE - 1);
+    return { pad, cell };
+  }
+
+  function init(){
+    board = Array.from({length:SIZE},()=>Array(SIZE).fill(EMPTY));
+    gameOver = false;
+    lastMove = null;
+    aiThinking = false;
+    history = [];
+    setMsg('轮到你落子');
+    draw();
+  }
+
+  function setMsg(t){ msgEl.textContent = t; }
+
+  // ---------- 绘制 ----------
+  function draw(){
+    const {pad, cell} = metrics();
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    // 网格线
+    ctx.strokeStyle = '#8a6a3a';
+    ctx.lineWidth = 1;
+    for(let i=0;i<SIZE;i++){
+      const p = pad + i*cell;
+      ctx.beginPath();ctx.moveTo(pad,p);ctx.lineTo(canvas.width-pad,p);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(p,pad);ctx.lineTo(p,canvas.height-pad);ctx.stroke();
+    }
+    // 星位
+    const stars = [3,7,11];
+    ctx.fillStyle = '#6b4f24';
+    stars.forEach(r=>stars.forEach(c=>{
+      ctx.beginPath();
+      ctx.arc(pad+c*cell, pad+r*cell, 4, 0, Math.PI*2);
+      ctx.fill();
+    }));
+
+    // 棋子
+    for(let r=0;r<SIZE;r++){
+      for(let c=0;c<SIZE;c++){
+        if(board[r][c]===EMPTY) continue;
+        drawStone(r,c,board[r][c]);
+      }
+    }
+    // 最后落子标记
+    if(lastMove){
+      const {pad,cell} = metrics();
+      const {r,c} = lastMove;
+      ctx.strokeStyle = '#ff5a5a';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(pad+c*cell, pad+r*cell, cell*0.28, 0, Math.PI*2);
+      ctx.stroke();
+    }
+  }
+
+  function drawStone(r,c,color){
+    const {pad,cell} = metrics();
+    const x = pad + c*cell, y = pad + r*cell;
+    const rad = cell*0.42;
+    const g = ctx.createRadialGradient(x-rad/3,y-rad/3,rad/6,x,y,rad);
+    if(color===PLAYER){
+      g.addColorStop(0,'#4a4a4a');g.addColorStop(1,'#0a0a0a');
+    }else{
+      g.addColorStop(0,'#ffffff');g.addColorStop(1,'#cfcfcf');
+    }
+    ctx.beginPath();ctx.arc(x,y,rad,0,Math.PI*2);
+    ctx.fillStyle=g;ctx.fill();
+    ctx.strokeStyle='rgba(0,0,0,.25)';ctx.stroke();
+  }
+
+  // ---------- 坐标换算 ----------
+  function eventToPos(e){
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const x = (e.clientX - rect.left) * scaleX;
+    const y = (e.clientY - rect.top) * scaleY;
+    const {pad,cell} = metrics();
+    const c = Math.round((x-pad)/cell);
+    const r = Math.round((y-pad)/cell);
+    if(r<0||r>=SIZE||c<0||c>=SIZE) return null;
+    // 点击需靠近交点
+    const px = pad+c*cell, py = pad+r*cell;
+    if(Math.abs(x-px) > cell/2 || Math.abs(y-py) > cell/2) return null;
+    return {r,c};
+  }
+
+  // ---------- 胜负判定 ----------
+  const DIRS = [[0,1],[1,0],[1,1],[1,-1]];
+  function checkWin(r,c,color){
+    for(const [dr,dc] of DIRS){
+      let count = 1;
+      for(let i=1;i<5;i++){
+        const nr=r+dr*i, nc=c+dc*i;
+        if(nr<0||nr>=SIZE||nc<0||nc>=SIZE||board[nr][nc]!==color) break;
+        count++;
+      }
+      for(let i=1;i<5;i++){
+        const nr=r-dr*i, nc=c-dc*i;
+        if(nr<0||nr>=SIZE||nc<0||nc>=SIZE||board[nr][nc]!==color) break;
+        count++;
+      }
+      if(count>=5) return true;
+    }
+    return false;
+  }
+
+  function boardFull(){
+    for(let r=0;r<SIZE;r++)for(let c=0;c<SIZE;c++)if(board[r][c]===EMPTY)return false;
+    return true;
+  }
+
+  // ---------- AI 棋型评分 ----------
+  // 统计某点在某方向上的连子数与两端开放情况
+  function lineInfo(r,c,dr,dc,color){
+    let count = 1, open = 0;
+    // 正向
+    let i=1;
+    while(true){
+      const nr=r+dr*i, nc=c+dc*i;
+      if(nr<0||nr>=SIZE||nc<0||nc>=SIZE) break;
+      if(board[nr][nc]===color){count++;i++;}
+      else{ if(board[nr][nc]===EMPTY) open++; break; }
+    }
+    // 反向
+    i=1;
+    while(true){
+      const nr=r-dr*i, nc=c-dc*i;
+      if(nr<0||nr>=SIZE||nc<0||nc>=SIZE) break;
+      if(board[nr][nc]===color){count++;i++;}
+      else{ if(board[nr][nc]===EMPTY) open++; break; }
+    }
+    return {count, open};
+  }
+
+  function shapeScore(count, open){
+    if(count>=5) return 1000000;
+    if(count===4){
+      if(open===2) return 100000;
+      if(open===1) return 12000;
+      return 0;
+    }
+    if(count===3){
+      if(open===2) return 8000;
+      if(open===1) return 1000;
+      return 0;
+    }
+    if(count===2){
+      if(open===2) return 500;
+      if(open===1) return 100;
+      return 0;
+    }
+    if(count===1){
+      if(open===2) return 50;
+      if(open===1) return 10;
+      return 0;
+    }
+    return 0;
+  }
+
+  // 假设 color 在 (r,c) 落子，返回该点棋型总分
+  function pointScore(r,c,color){
+    let total = 0;
+    for(const [dr,dc] of DIRS){
+      const {count, open} = lineInfo(r,c,dr,dc,color);
+      total += shapeScore(count, open);
+    }
+    return total;
+  }
+
+  // 是否有棋子在附近（缩小候选范围）
+  function hasNeighbor(r,c,dist=2){
+    for(let dr=-dist;dr<=dist;dr++){
+      for(let dc=-dist;dc<=dist;dc++){
+        const nr=r+dr, nc=c+dc;
+        if(nr<0||nr>=SIZE||nc<0||nc>=SIZE) continue;
+        if(board[nr][nc]!==EMPTY) return true;
+      }
+    }
+    return false;
+  }
+
+  function candidateMoves(){
+    const moves = [];
+    let any = false;
+    for(let r=0;r<SIZE;r++)for(let c=0;c<SIZE;c++){
+      if(board[r][c]!==EMPTY){any=true;continue;}
+      if(!any || hasNeighbor(r,c)) moves.push({r,c});
+    }
+    return moves;
+  }
+
+  function aiMove(){
+    const moves = candidateMoves();
+    if(moves.length===0) return;
+
+    // 1. 自己能成五，直接下
+    for(const m of moves){
+      if(pointScore(m.r,m.c,AI) >= 1000000) return m;
+    }
+    // 2. 玩家能成五，必须堵
+    for(const m of moves){
+      if(pointScore(m.r,m.c,PLAYER) >= 1000000) return m;
+    }
+    // 3. 玩家活四/冲四威胁，优先防守；综合进攻 + 防守评分
+    let best = null, bestVal = -Infinity;
+    for(const m of moves){
+      const attack = pointScore(m.r,m.c,AI);
+      const defend = pointScore(m.r,m.c,PLAYER);
+      const val = attack + defend * 0.9;
+      // 轻微随机打破平分
+      const noise = Math.random()*20;
+      if(val + noise > bestVal){
+        bestVal = val + noise;
+        best = m;
+      }
+    }
+    return best;
+  }
+
+  // ---------- 落子流程 ----------
+  function placeStone(r,c,color){
+    board[r][c] = color;
+    lastMove = {r,c};
+    history.push({r,c});
+    draw();
+    if(checkWin(r,c,color)){
+      gameOver = true;
+      setMsg(color===PLAYER ? '🎉 你赢了！' : '💻 AI 获胜，再来一局');
+      return true;
+    }
+    if(boardFull()){
+      gameOver = true;
+      setMsg('平局！棋盘已满');
+      return true;
+    }
+    return false;
+  }
+
+  canvas.addEventListener('click',(e)=>{
+    if(gameOver || aiThinking) return;
+    const pos = eventToPos(e);
+    if(!pos || board[pos.r][pos.c]!==EMPTY) return;
+
+    if(placeStone(pos.r,pos.c,PLAYER)) return;
+
+    aiThinking = true;
+    setMsg('AI 思考中…');
+    setTimeout(()=>{
+      const m = aiMove();
+      if(m){ placeStone(m.r,m.c,AI); }
+      aiThinking = false;
+      if(!gameOver) setMsg('轮到你落子');
+    }, 350);
+  });
+
+  document.getElementById('restart').addEventListener('click',init);
+
+  document.getElementById('undo').addEventListener('click',()=>{
+    if(gameOver || aiThinking) return;
+    // 撤销最近两步：AI + 玩家（若只有玩家一步则只撤一步）
+    const steps = history.length;
+    if(steps===0) return;
+    const back = steps>=2 ? 2 : 1;
+    for(let i=0;i<back;i++){
+      const s = history.pop();
+      board[s.r][s.c] = EMPTY;
+    }
+    lastMove = history.length ? history[history.length-1] : null;
+    draw();
+    setMsg('已悔棋，轮到你落子');
+  });
+
+  init();
+})();
+</script>
+</body>
+</html>
